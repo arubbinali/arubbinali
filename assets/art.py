@@ -4,9 +4,10 @@ Run it with: python assets/art.py
 
 The banner is a flat 2D scene (see scene.py): an aircraft carrier on a calm sea under the moon. Each
 drawing is a smooth picture with ASCII characters laid over the top. The jets and the crew
-are SVG shapes on top of that (see deck.py).
+(deck.py), and the clouds, spray and foam (drift.py), are SVG shapes on top of that.
 
-The bars under it are dark glass, lit from above in the banner's current colour.
+Under it are a few dark panels. The project and certification lists are each one panel cut
+into many images, because an image in a README can only have one link.
 """
 import base64
 import io
@@ -22,17 +23,20 @@ from fontTools.ttLib import TTFont
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 from deck import life
-from scene import MOON, SHIP_LOOP, render
+from drift import clouds, wake
+from scene import SHIP_LOOP, render
 
 OUT = Path(__file__).parent
-FRAMES, SECONDS = 104, SHIP_LOOP                   # drawings per loop, and how long a loop lasts
+FRAMES, SECONDS = 84,  SHIP_LOOP                   # drawings per loop, and how long a loop lasts
 SHARP = 1.5                                 # image pixels per SVG unit
 CW, CH = 4, 7                               # size of one ASCII character
 RAMP = " .,:;-=+*#%@"
 LETTERS = .75                               # how strongly the characters show over the smooth picture
 W, H = 860, 420                             # banner size
 BACK = "#050409"
-BAR, GAP, ROWS_DOWN = 64, 14, 7             # glass bars: height, space between, how many rows
+BAR, GAP = 64, 14                           # panels: height, and space below
+ROW, EDGE = 58, 7                           # lists: height of a row, and extra space at the top and bottom
+PANEL = "#0b0b0d"
 COLOURS = ["#b8b8bb", "#ff4d1a", "#10b981"]  # gray, red, green
 STAY, FADE = 5, 1.6                         # seconds each colour takes, and how much of that is fading in
 LOOP = STAY * len(COLOURS)
@@ -54,7 +58,7 @@ def drawing(i):
     light *= 1 - .55 * np.clip((np.arange(h)[:, None] / SHARP - 345) / 40, 0, 1)      # dim behind the text
     sharp = Image.fromarray((light * 255).astype(np.uint8))
     glow = sum(np.asarray(sharp.filter(ImageFilter.GaussianBlur(b)), float) * k for b, k in ((6, .10), (24, .06))) / 255
-    smooth = webp(np.repeat((light * .74 + glow)[..., None], 3, 2), 48)
+    smooth = webp(np.repeat((light * .74 + glow)[..., None], 3, 2), 30)
 
     cells = np.asarray(sharp.resize((W // CW, H // CH), Image.BOX)) / 255
     cells = cells * np.asarray(Image.fromarray((solid * 255).astype(np.uint8)).resize((W // CW, H // CH), Image.BOX)) / 255    # none in the open sky
@@ -64,7 +68,7 @@ def drawing(i):
     for r, c in zip(*np.nonzero(level)):
         pen.text((c * CW * SHARP, r * CH * SHARP), RAMP[level[r, c]], font=font, fill=int(70 + 185 * min(1, cells[r, c] * 1.2)))
     data = io.BytesIO()
-    page.point([round(v / 17) * 17 for v in range(256)]).convert("RGB").save(data, "WEBP", lossless=True, quality=50, method=4)
+    page.point([min(255, round(v / 34) * 34) for v in range(256)]).convert("RGB").save(data, "WEBP", lossless=True, quality=50, method=4)
     letters = "data:image/webp;base64," + base64.b64encode(data.getvalue()).decode()
     return [f'<image width="{W}" height="{H}" href="{href}"/>' for href in (smooth, letters)]
 
@@ -100,24 +104,6 @@ def webp(rgb, quality=60):
     return "data:image/webp;base64," + base64.b64encode(data.getvalue()).decode()
 
 
-def edges(x, w, row, left):
-    """Hairline outline, and light from the banner above: its colour, brightest under the moon, weaker further down the page."""
-    power = (1 - row / ROWS_DOWN) ** 1.6
-    moon = MOON[0] / W * 730 - left                             # where the moon is, seen from this bar
-    size = f'x="{x}" width="{w}"'
-
-    def fade(stops):
-        return "".join(f'<stop offset="{at}" stop-color="#fff" stop-opacity="{v}"/>' for at, v in stops)
-    return (f'<style>{theme("lit", "fill")}@media (prefers-reduced-motion:reduce){{.lit{{animation:none}}}}</style>'
-            f'<linearGradient id="v" x2="0" y2="1">{fade([(0, .9), (.1, .5), (.3, .24), (.6, .08), (1, 0)])}</linearGradient>'
-            f'<radialGradient id="h" gradientUnits="userSpaceOnUse" cx="{moon:.0f}" cy="0" r="620">{fade([(0, 1), (.35, .72), (1, .22)])}</radialGradient>'
-            f'<mask id="down"><rect {size} height="{BAR}" fill="url(#v)"/></mask><mask id="along"><rect {size} height="{BAR}" fill="url(#h)"/></mask>'
-            f'<g clip-path="url(#c)" opacity="{power:.3f}"><g mask="url(#along)"><g mask="url(#down)"><rect class="lit" {size} height="{BAR}" fill="{COLOURS[0]}"/></g>'
-            f'<path class="lit" fill-rule="evenodd" fill="{COLOURS[0]}" d="M{x} 0H{x + w}V26H{x}zM{x + 1.5} 26V14A12.5 12.5 0 0 1 {x + 14} 1.5H{x + w - 14}A12.5 12.5 0 0 1 {x + w - 1.5} 14V26z" mask="url(#lip)"/></g></g>'
-            f'<linearGradient id="l" x2="0" y2="1">{fade([(0, 1), (.4, .35), (1, 0)])}</linearGradient><mask id="lip"><rect {size} height="26" fill="url(#l)"/></mask>'
-            f'<rect x="{x + .5}" y=".5" width="{w - 1}" height="{BAR - 1}" rx="13.5" fill="none" stroke="#fff" stroke-opacity=".09"/>')
-
-
 def layers(pictures, seconds, name):
     """Loop through pictures, fading each into the next.
 
@@ -135,7 +121,7 @@ def layers(pictures, seconds, name):
 
 
 def theme(name, prop, tint=lambda c: c):
-    """CSS that walks through the colours. The banner and the bars share it."""
+    """CSS that walks through the colours."""
     steps = []
     for i, colour in enumerate(COLOURS):
         steps.append(f"{(i * STAY + FADE / 2) / LOOP * 100:g}%{{{prop}:{tint('#8c8c8c')}}}")      # through gray, so red to green isn't yellow
@@ -150,10 +136,12 @@ def hero():
     sea_css, sea = layers(smooth, SECONDS, "d")
     type_css, type_ = layers(letters, SECONDS, "a")
     deck_css, deck = life()
+    cloud_css, cloud = clouds()
+    wake_css, foam = wake()
     name = words("arub", 32, 390, 34, 500, 2.5)
     line = words("I build clean software.", 828, 388, 18, 500, .2, True)
     svg = f'''<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H + 16}" viewBox="0 0 {W} {H + 16}" role="img" aria-label="An ASCII aircraft carrier on a calm sea at night. Jets take off, land and fly past the moon while the crew walk the deck. arub. I build clean software.">
-<style>{sea_css}{type_css}{deck_css}{theme("hue", "fill")}
+<style>{sea_css}{type_css}{deck_css}{cloud_css}{wake_css}{theme("hue", "fill")}
 .i{{isolation:isolate}}.add{{mix-blend-mode:screen}}.hue{{mix-blend-mode:color}}
 .br{{animation:br 6s ease-in-out infinite}}@keyframes br{{50%{{opacity:.6}}}}
 @media (prefers-reduced-motion:reduce){{.br,.hue,.mv,.puff,.flick,.la,.lb{{animation:none}}}}</style>
@@ -161,7 +149,7 @@ def hero():
 <filter id="glow" x="-20%" y="-150%" width="140%" height="400%"><feGaussianBlur stdDeviation="7"/></filter><filter id="tight" x="-20%" y="-100%" width="140%" height="300%"><feGaussianBlur stdDeviation="2.2"/></filter></defs>
 <g clip-path="url(#card)"><g class="i"><rect width="{W}" height="{H}" fill="{BACK}"/>
 <g class="i add">{sea}</g><g class="i add" opacity="{LETTERS}">{type_}</g>
-{deck}
+{cloud}{foam}{deck}
 <g fill="#9a6bff"><path class="br" filter="url(#glow)" d="{line}{name}"/><path filter="url(#tight)" opacity=".8" d="{line}"/><path filter="url(#tight)" opacity=".45" d="{name}"/></g>
 <path d="{name}" fill="#fff"/><path d="{line}" fill="#e9e0ff"/>
 <rect class="hue" width="{W}" height="{H}" fill="{COLOURS[-1]}"/></g></g>
@@ -171,25 +159,30 @@ def hero():
     print("night-sea.svg", len(svg) // 1024, "KB")
 
 
-PROJECTS = [
-    ("query-visualizer", "MySQL without living in a terminal"),
-    ("islamic-inheritance-calculator", "2,221 lines, written in Grade 9"),
-    ("mathlab-gui", "solves quartics, also has a notepad"),
-    ("dank-memer-simulators", "proof that the lottery always wins"),
-    ("emotion-detector", "reads the mood of a sentence"),
+PROJECTS = [                                # file, name
+    ("query-visualizer", "Query Visualizer"),
+    ("islamic-inheritance-calculator", "Islamic Inheritance Calculator"),
+    ("mathlab-gui", "MathLab GUI"),
+    ("school-website", "Enhanced School Website"),
+    ("dank-memer-simulators", "Dank Memer Simulators"),
+]
+CERTIFICATIONS = [                          # file, name, who gave it and when, whether the site has notes for it
+    ("ibm-ai-developer", "IBM AI Developer Professional", "IBM and Coursera, February 2026", False),
+    ("linux-unhatched", "Linux Unhatched", "Cisco and NDG, November 2026", False),
+    ("pcap", "PCAP: Associate Python Programmer", "Python Institute, August 2024", True),
+    ("pcep", "PCEP: Entry-Level Python Programmer", "Python Institute, July 2023", True),
 ]
 
 
-def bar(row, label, body, css="", x=0, w=730, pad=(0, 0)):
-    """A dark glass bar. row is how far down the page it sits.
+def bar(label, body, w=730, pad=(0, 0)):
+    """A dark panel with a hairline outline.
 
     The gap is empty space at the bottom of the image, because GitHub strips spacing
     styles. pad leaves space left and right, for bars that share a row.
     """
-    inner = w - sum(pad)
-    size = f'x="{pad[0]}" width="{inner}" height="{BAR}"'
+    x, inner = pad[0], w - sum(pad)
     return f'''<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{BAR + GAP}" viewBox="0 0 {w} {BAR + GAP}" role="img" aria-label="{label}">
-<style>{css}</style><clipPath id="c"><rect {size} rx="14"/></clipPath><rect {size} rx="14" fill="#0b0b0d"/>{edges(pad[0], inner, row, x)}
+<rect x="{x}" width="{inner}" height="{BAR}" rx="14" fill="{PANEL}"/><rect x="{x + .5}" y=".5" width="{inner - 1}" height="{BAR - 1}" rx="13.5" fill="none" stroke="#fff" stroke-opacity=".09"/>
 {body}</svg>'''
 
 
@@ -201,26 +194,86 @@ def save(name, svg):
     (OUT / f"{name}.svg").write_text(svg, encoding="utf-8")
 
 
-def cards():
-    for i, (name, line) in enumerate(PROJECTS):
-        css = (f".o{{animation:o 6s linear infinite;animation-delay:-{i * 1.3:.1f}s;transform-origin:36px {MID}px}}@keyframes o{{to{{transform:rotate(360deg)}}}}"
-               "@media (prefers-reduced-motion:reduce){.o{animation:none}}")
-        body = f'''<circle cx="36" cy="{MID}" r="11" fill="none" stroke="#fff" stroke-opacity=".6"/><circle cx="36" cy="{MID}" r="4.5" stroke="#e6e6f0"/><circle class="o" cx="47" cy="{MID}" r="2.6" fill="#fff"/>
-<path d="{words(name, 64, MID + 6, 18, 600)}" fill="#fff"/><path d="{words(line, 706, MID + 5.5, 15.5, 500, 0, True)}" fill="#dcdce6"/>'''
-        save(name, bar(i + 1, f"{name}: {line}", body, css))
+def cell(file, label, x, w, place, draw):
+    """One piece of a list, x to x + w across a panel 730 wide. draw(mid) gives what goes in it."""
+    top, end = EDGE * (place == "top"), EDGE * (place == "bottom")
+    tall = top + ROW + end
+    up, down = 0 if place == "top" else -30, 0 if place == "bottom" else 30        # push the rounded corners out of sight on inner edges
+    full = tall + GAP * (place == "bottom")
+    box = f'x="{-x}" y="{up}" width="730" height="{tall - up + down}" rx="14"'
+    line = f'x="{.5 - x}" y="{up + .5}" width="729" height="{tall - up + down - 1}" rx="13.5"'
+    save(file, f'''<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{full}" viewBox="0 0 {w} {full}" role="img" aria-label="{label}">
+<clipPath id="c"><rect width="{w}" height="{tall}"/></clipPath><g clip-path="url(#c)"><rect {box} fill="{PANEL}"/><rect {line} fill="none" stroke="#fff" stroke-opacity=".09"/></g>
+{draw(top + ROW / 2)}</svg>''')
+
+
+def button(text, w, right, mid):
+    """A pill with an arrow, ending at right."""
+    long = width(text, 13.5, 600) + 44
+    x = right - long
+    return (f'<rect x="{x:.1f}" y="{mid - 16}" width="{long:.1f}" height="32" rx="16" fill="#1a1a1e" stroke="#fff" stroke-opacity=".16"/>'
+            f'<path d="{words(text, x + 15, mid + 4.8, 13.5, 600)}" fill="#ececf1"/>'
+            f'<path transform="translate({right - 22:.1f} {mid + 3.6}) scale(.8)" d="M0 0l9-9m-7.5 0h7.5v7.5" fill="none" stroke="#ececf1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>')
+
+
+NAME, FIRST, SECOND = 434, 156, 140         # widths: name, then two buttons
+
+
+def places(rows):
+    return ["top"] + ["middle"] * (len(rows) - 2) + ["bottom"]
+
+
+def projects():
+    for i, ((file, name), place) in enumerate(zip(PROJECTS, places(PROJECTS))):
+        def draw(mid):
+            return f'''<style>.o{{animation:o 6s linear infinite;animation-delay:-{i * 1.3:.1f}s;transform-origin:36px {mid}px}}@keyframes o{{to{{transform:rotate(360deg)}}}}@media (prefers-reduced-motion:reduce){{.o{{animation:none}}}}</style>
+<circle cx="36" cy="{mid}" r="11" fill="none" stroke="#fff" stroke-opacity=".6"/><circle cx="36" cy="{mid}" r="4.5" stroke="#e6e6f0"/><circle class="o" cx="47" cy="{mid}" r="2.6" fill="#fff"/>
+<path d="{words(name, 64, mid + 6, 18, 600)}" fill="#fff"/>'''
+        cell(file, name, 0, NAME, place, draw)
+    for place in ("top", "middle"):
+        cell(f"view-project-{place}", "View project", NAME, FIRST, place, lambda mid: button("View project", FIRST, FIRST - 5, mid))
+        cell(f"view-docs-{place}", "View docs", NAME + FIRST, SECOND, place, lambda mid: button("View docs", SECOND, SECOND - 20, mid))
+    cell("view-on-github", "View on GitHub", NAME, FIRST + SECOND, "bottom", lambda mid: button("View on GitHub", FIRST + SECOND, FIRST + SECOND - 20, mid))      # not on the website
+
+
+def certifications():
+    docs, credential = 126, 178
+    for (file, name, about, notes), place in zip(CERTIFICATIONS, places(CERTIFICATIONS)):
+        def draw(mid):
+            return (f'<g fill="none" stroke="#fff" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path stroke-opacity=".6" d="M31 {mid + 4}v9l5-3 5 3v-9"/><circle cx="36" cy="{mid - 3}" r="8.2" fill="{PANEL}"/><path d="M32.6 {mid - 3}l2.4 2.4 4.4-4.6"/></g>'
+                    f'<path d="{words(name, 64, mid - 1.5, 17, 600)}" fill="#fff"/><path d="{words(about, 64, mid + 16.5, 13, 500)}" fill="#a0a0aa"/>')
+        cell(file, f"{name}. {about}", 0, 730 - credential - docs * notes, place, draw)
+    for place in ("top", "middle", "bottom"):
+        cell(f"view-credential-{place}", "View credential", 730 - credential, credential, place, lambda mid: button("View credential", credential, credential - 20, mid))
+    for place in ("middle", "bottom"):
+        cell(f"cert-docs-{place}", "View docs", 730 - credential - docs, docs, place, lambda mid: button("View docs", docs, docs - 5, mid))
+
+
+THEMES = [("", "#b9b9c2", "#fff"), ("-light", "#59636e", "#1f2328")]      # text outside a panel: the README picks one to suit GitHub's theme
+
+
+def headings():
+    """A title and one line about it. The lines are the ones doaor.com uses."""
+    for file, title, line in (("projects", "Projects", "Selected work, prototypes, and deployed builds."),
+                              ("certifications", "Certifications", "Professional credentials and learning milestones.")):
+        for ending, faint, strong in THEMES:
+            save(file + ending, f'''<svg xmlns="http://www.w3.org/2000/svg" width="730" height="88" viewBox="0 0 730 88" role="img" aria-label="{title}. {line}">
+<path fill="{strong}" d="{words(title, 3, 40, 25, 600)}"/><path fill="{faint}" d="{words(line, 4, 66, 15.5, 500)}"/></svg>''')
 
 
 def khan():
-    """The Khan Academy line, with the two parts that matter in white."""
+    """The Khan Academy line: only text, with the two parts that matter brighter."""
     line = [("A compilation of my ", 0), ("mini projects", 1), (" on Khan Academy in ", 0), ("JavaScript", 1), (" from when I was 12.", 0)]
-    size, x, soft, bright = 15.5, 0, "", ""
-    total = sum(width(t, size, 600 if b else 500) for t, b in line)
-    x = (730 - total) / 2
+    size, soft, bright = 15.5, "", ""
+    x = (730 - sum(width(t, size, 600 if b else 500) for t, b in line)) / 2
     for text, strong in line:
-        path = words(text, x, MID + 5.5, size, 600 if strong else 500)
+        path = words(text, x, 30, size, 600 if strong else 500)
         x += width(text, size, 600 if strong else 500)
         soft, bright = (soft, bright + path) if strong else (soft + path, bright)
-    save("khan-academy", bar(0, "".join(t for t, _ in line), f'<path d="{soft}" fill="#dcdce6"/><path d="{bright}" fill="#fff"/>'))
+    label = "".join(t for t, _ in line)
+    for ending, faint, strong in THEMES:
+        save("khan-academy" + ending, f'''<svg xmlns="http://www.w3.org/2000/svg" width="730" height="56" viewBox="0 0 730 56" role="img" aria-label="{label}">
+<path fill="{faint}" d="{soft}"/><path fill="{strong}" d="{bright}"/></svg>''')
 
 
 DISCORD = (                                 # icon from simpleicons.org
@@ -249,15 +302,17 @@ def links():
     buttons = [("website", "doaor.com", "doaor.com", chain, (0, side)),
                ("linkedin", "LinkedIn", "LinkedIn", badge, (side / 2, side / 2)),
                ("discord", "doaor", "Discord: doaor", discord, (side, 0))]
-    for i, (name, text, label, icon, pad) in enumerate(buttons):
+    for name, text, label, icon, pad in buttons:
         left, right = pad[0], third - pad[1]
         body = f'''<g transform="translate({left + 31:.1f} {MID})">{icon}</g>
 <path d="{words(text, left + 54, MID + 6, 17.5, 600)}" fill="#fff"/>{ARROW.format(f"{right - 29:.1f}", MID + 4.5)}'''
-        save(name, bar(6, label, body, x=i * third, w=third, pad=pad))
+        save(name, bar(label, body, third, pad))
 
 
 if __name__ == "__main__":
     khan()
-    cards()
+    projects()
+    certifications()
+    headings()
     links()
     hero()

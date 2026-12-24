@@ -113,11 +113,6 @@ def ship(t):
     return tone.rotate(lean, **spin), mask.rotate(lean, **spin), w, h, ox, oy
 
 
-CLOUDS = [  # x, y, size, brightness, drift
-    (138, 66, 1.0, .085, 13), (764, 70, .8, .095, -10), (650, 160, 1.0, .150, 14), (74, 186, .85, .070, 9), (806, 206, .9, .085, -9)]
-PUFFS = [(-62, 0, 13), (-42, -8, 18), (-16, -15, 24), (14, -11, 21), (38, -5, 16), (60, 0, 11)]
-
-
 def make_stars():
     """x, y, size, brightness, twinkles per loop, twinkle offset."""
     rng = np.random.default_rng(12)
@@ -131,7 +126,7 @@ STARS = make_stars()
 
 
 def sky(w, h, k, t):
-    """Stars, moon, halo and flat-bottomed clouds. Also where there is something solid to draw characters on."""
+    """Stars, the moon and its halo. Also where there is something solid to draw characters on."""
     X, Y = np.meshgrid((np.arange(w) + .5) / k, (np.arange(h) + .5) / k)
     mx, my, mr = MOON
     d = np.hypot(X - mx, Y - my)
@@ -148,15 +143,6 @@ def sky(w, h, k, t):
     cover = np.clip((mr - d) / .9, 0, 1)
     pic = pic * (1 - cover) + face * cover
     solid = cover
-    for x, y, size, v, drift in CLOUDS:
-        x = x + drift * np.sin(2 * np.pi * t + y)
-        inside = np.zeros_like(X)
-        for px, py, r in PUFFS:
-            inside = np.maximum(inside, np.clip((r * size - np.hypot(X - x - px * size, Y - y - py * size)) / 1.6, 0, 1))
-        inside *= np.clip((y + 5 * size - Y) / 1.6, 0, 1)
-        shade = v * (1.15 - .5 * np.clip((Y - y + 38 * size) / (44 * size), 0, 1))
-        pic = pic * (1 - inside) + shade * inside
-        solid = np.maximum(solid * (1 - inside), inside * .4)
     return pic, solid, X, Y
 
 
