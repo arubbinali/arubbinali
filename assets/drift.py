@@ -1,11 +1,11 @@
-"""What shows that the ship is moving: clouds sliding past, spray at the bow, and foam trailing behind.
+"""What shows that the ship is moving: clouds and water sliding past, spray at the bow, and foam trailing behind.
 
 The ship stays in the middle of the picture and sails to the right, so all of this moves left.
 """
 import numpy as np
 
 from deck import TOWER
-from scene import DECK, SHIP, W
+from scene import DECK, HORIZON, SHIP, W
 
 PUFFS = [(-62, 0, 13), (-42, -8, 18), (-16, -15, 24), (14, -11, 21), (38, -5, 16), (60, 0, 11)]     # circles that make a cloud
 CLOUDS = [  # height, size, seconds to cross, how far along it starts, near (1) or far (0)
@@ -31,6 +31,25 @@ def clouds():
     return css, f'<defs>{defs}</defs><g clip-path="url(#sky)">{out[0]}{out[1]}</g>'
 
 
+def surface():
+    """Faint flecks lying on the water, sliding past to show the speed. The nearer they are, the faster."""
+    rng = np.random.default_rng(4)
+    css, far, near = f"@keyframes fleck{{to{{transform:translateX(-{W}px)}}}}", "", ""
+    for i, y in enumerate((271, 279, 288, 306, 322, 342, 366, 394)):
+        down = (y - HORIZON) / 35                       # 1 at the ship
+        long, d = 9 * down ** .6, ""
+        for x in (np.arange(9) + rng.uniform(.1, .9, 9)) * W / 9:
+            n, rise = long * rng.uniform(.6, 1.5), rng.uniform(-3, 3) * min(down, 2)
+            for shift in (0, W):                        # drawn twice, so it can loop
+                d += f"M{x + shift:.0f} {y + rise:.1f}h{n:.1f}m{n * .4:.1f} {1 + down * .5:.1f}h{n * .5:.1f}"
+        css += f".k{i}{{animation:fleck {W / (50 * down ** .6):.1f}s linear infinite}}"
+        line = f'<path class="k{i} mv" d="{d}" stroke-width="{.7 + .22 * down:.2f}" opacity="{.5 if y < 350 else .32}"/>'
+        far, near = (far + line, near) if y < SHIP[1] else (far, near + line)
+    hull = f"M{SHIP[0] - 214} {SHIP[1] + DECK}h430l-40 52h-366z"
+    return css, (f'<clipPath id="sea"><path clip-rule="evenodd" d="M0 0H{W}V420H0z{hull}"/></clipPath>'
+                 f'<g fill="none" stroke="#a8a8a8" stroke-linecap="round"><g clip-path="url(#sea)">{far}</g>{near}</g>')
+
+
 def wake():
     rng = np.random.default_rng(9)
     css, out = "", ""
@@ -52,15 +71,14 @@ def wake():
         css += f".{name}{{opacity:0;animation:{name} {seconds}s linear infinite}}@keyframes {name}{{" + "".join(
             f"{p}%{{opacity:{o};transform:translate({x}px,{y}px) scale({s})}}" for p, o, x, y, s in stops) + "}"
 
-    # foam sliding along the side of the hull
-    move("fh", 7, [(0, 0, 0, 0, .5), (6, .9, -20, .5, .9), (60, .4, -220, 1.5, 1), (100, 0, -370, 2, 1.1)])
-    foam("fh", 24, 7, (BOW - 12, BOW + 2, LINE - .5, LINE + 3), 11, .6)
-    # the bow wave, spreading towards us as it falls behind
-    move("fv", 9, [(0, 0, 0, 0, .5), (6, .85, -28, 3, .9), (55, .4, -258, 27, 1.5), (100, 0, -470, 49, 2.1)])
-    foam("fv", 30, 9, (BOW - 6, BOW + 4, LINE + 1, LINE + 5), 11, .62)
-    # churned water behind the stern
-    move("fs", 3.4, [(0, 0, 14, 0, .6), (12, 1, -4, .5, 1), (60, .6, -70, 3, 1.5), (100, 0, -128, 6, 2)])
-    foam("fs", 30, 3.4, (STERN - 8, STERN + 6, LINE - 2, LINE + 8), 12, .6)
+    # One trail: foam from the bow slides along the hull and runs into the churned water behind the stern.
+    # It all moves back at the speed of the water, about 50 a second.
+    move("fh", 7.4, [(0, 0, 0, 0, .5), (6, .9, -22, .5, .9), (60, .5, -222, 2, 1.1), (100, 0, -370, 4, 1.3)])
+    foam("fh", 30, 7.4, (BOW - 12, BOW + 2, LINE - .5, LINE + 4), 11, .62)
+    move("fb", 3.4, [(0, 0, 0, 0, .5), (10, .9, -17, 1.5, .9), (55, .5, -94, 6, 1.3), (100, 0, -170, 9, 1.6)])      # thicker near the bow
+    foam("fb", 16, 3.4, (BOW - 8, BOW + 3, LINE + 1, LINE + 5), 11, .6)
+    move("fs", 3.4, [(0, 0, 24, 0, .6), (14, 1, 0, .5, 1), (70, .7, -95, 4, 1.5), (100, .3, -146, 6, 1.8)])
+    foam("fs", 38, 3.4, (STERN - 8, STERN + 8, LINE - 3, LINE + 9), 12, .6)
     # spray thrown up where the bow cuts the water: small, and falling back quickly
     for i, (dx, up) in enumerate([(7, 9), (11, 6), (3, 12), (-5, 7)]):
         steps = "".join(f"{p * 100:.0f}%{{opacity:{o};transform:translate({dx * p - 16 * p * p:.1f}px,{-up * 4 * p * (1 - p) + 2 * p:.1f}px)}}"

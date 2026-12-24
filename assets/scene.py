@@ -10,8 +10,9 @@ HORIZON = 262
 MOON = (596, 112, 56)                       # x, y, radius
 SHIP = (285, 293)                           # where the middle of the ship meets the water
 # waves, back to front: height on the page, size, length, speed (whole lengths per loop), brightness
-WAVES = [(268, 1.4, 74, 1, .085), (281, 2.4, 108, 1, .074), (299, 3.8, 150, 1, .064),
-         (323, 5.6, 205, 1, .054), (353, 7.4, 270, 1, .044), (388, 9.0, 340, 1, .034)]
+# they all slide left, faster the nearer they are, because the ship sails to the right
+WAVES = [(268, 1.4, 74, 2, .085), (281, 2.4, 108, 2, .074), (299, 3.8, 150, 4, .064),
+         (323, 5.6, 205, 3, .054), (353, 7.4, 270, 3, .044), (388, 9.0, 340, 3, .034)]
 BEHIND_SHIP = 2                             # how many waves are drawn before the ship
 
 
@@ -19,8 +20,8 @@ def crest(i, x, t):
     y, size, length, speed, _ = WAVES[i]
     turn = 2 * np.pi
     return (y + size * np.sin(turn * (x / length + speed * t) + i * 1.9)
-            + size * .45 * np.sin(turn * (x / (length * .47) + (speed + 1) * t) + i * 4.1)
-            + size * .25 * np.sin(turn * (x / (length * 1.9) - speed * t) + i))
+            + size * .45 * np.sin(turn * (x / (length * .47) + speed * 2 * t) + i * 4.1)
+            + size * .25 * np.sin(turn * (x / (length * 1.9) + round(speed / 1.9) * t) + i))
 
 
 def curve(*p, n=16):
@@ -182,7 +183,7 @@ def render(k, t):
         depth = np.maximum(Y - top, 0)
         water = v * (.55 + .45 * np.exp(-depth / 16)) + (.25 - .024 * i) * np.exp(-(depth / (1.5 + .35 * i)) ** 2)
         near = np.exp(-((X - SHIP[0]) / 190) ** 4) * np.exp(-np.maximum(Y - SHIP[1] - 8, 0) / 34)
-        water += .06 * near * np.clip(np.sin(X / 9 + np.floor(Y / 7) * 2 + 2 * np.pi * t * 2), 0, 1)   # light from the ship
+        water += .06 * near * np.clip(np.sin(X / 9 + np.floor(Y / 7) * 2 + 2 * np.pi * t * 8), 0, 1)   # light from the ship
         water += .72 * shine * np.exp(-((depth - 5) / 26) ** 2)
         pic[:] = pic * (1 - inside) + water * inside
         solid[low] = np.maximum(solid[low], inside)
