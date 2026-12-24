@@ -3,8 +3,9 @@
 Run it with: python assets/art.py
 
 The banner is a flat 2D scene (see scene.py): an aircraft carrier on a calm sea under the moon. Each
-drawing is a smooth picture with ASCII characters laid over the top. The jets and the crew
-(deck.py), and the clouds, spray and foam (drift.py), are SVG shapes on top of that.
+drawing is a smooth picture with ASCII characters laid over the top. The jets, the crew
+(deck.py) and the clouds, spray and foam (drift.py) are SVG shapes on top. The water (sea.py) is
+worked out as a real surface that mirrors the moon and the sky.
 
 Under it are a few dark panels, cut into many images that sit edge to edge, because an image in a
 README can only have one link. Only the buttons are links. This also writes README.md, since the
@@ -25,11 +26,12 @@ from fontTools.ttLib import TTFont
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 from deck import life
-from drift import clouds, surface, wake
-from scene import SHIP_LOOP, render
+from drift import clouds, wake
+from scene import DECK, HORIZON, SHIP, SHIP_LOOP, render
+from sea import DRIFT, SEA_FRAMES, SEA_LOOP, SEA_SHARP, SPARE, water
 
 OUT = Path(__file__).parent
-FRAMES, SECONDS = 84,  SHIP_LOOP                   # drawings per loop, and how long a loop lasts
+FRAMES, SECONDS = 84, SHIP_LOOP                   # drawings per loop, and how long a loop lasts
 SHARP = 1.5                                 # image pixels per SVG unit
 CW, CH = 4, 7                               # size of one ASCII character
 RAMP = " .,:;-=+*#%@"
@@ -54,25 +56,42 @@ def load_font(size):
 
 
 def drawing(i):
-    """One moment of the scene: the smooth picture with its glow, and the characters."""
-    w, h = int(W * SHARP), int(H * SHARP)
+    """One moment of the scene: the smooth picture, and the characters."""
     light, solid = render(SHARP, i / FRAMES)
-    light *= 1 - .55 * np.clip((np.arange(h)[:, None] / SHARP - 345) / 40, 0, 1)      # dim behind the text
-    sharp = Image.fromarray((light * 255).astype(np.uint8))
-    glow = sum(np.asarray(sharp.filter(ImageFilter.GaussianBlur(b)), float) * k for b, k in ((6, .10), (24, .06))) / 255
-    smooth = webp(np.repeat((light * .74 + glow)[..., None], 3, 2), 30)
+    smooth, letters = shaded(light), typed(light, solid)
+    data = io.BytesIO()
+    letters.point([min(255, round(v / 34) * 34) for v in range(256)]).convert("RGB").save(data, "WEBP", lossless=True, quality=50, method=4)
+    letters = "data:image/webp;base64," + base64.b64encode(data.getvalue()).decode()
+    return [f'<image width="{W}" height="{H}" href="{webp(grey(smooth), 30)}"/>', f'<image width="{W}" height="{H}" href="{letters}"/>']
 
-    cells = np.asarray(sharp.resize((W // CW, H // CH), Image.BOX)) / 255
-    cells = cells * np.asarray(Image.fromarray((solid * 255).astype(np.uint8)).resize((W // CW, H // CH), Image.BOX)) / 255    # none in the open sky
+
+def sea(i):
+    """One moment of the water."""
+    return f'<image x="{-SPARE}" y="{HORIZON}" width="{W + 2 * SPARE}" height="{H - HORIZON}" href="{webp(grey(water(SEA_SHARP, i / SEA_FRAMES)), 27)}"/>'
+
+
+def grey(picture):
+    return np.repeat(picture[..., None], 3, 2)
+
+
+def shaded(light):
+    """The smooth picture, with a soft glow round anything bright."""
+    sharp = Image.fromarray((light * 255).astype(np.uint8))
+    return light * .74 + sum(np.asarray(sharp.filter(ImageFilter.GaussianBlur(b)), float) * k for b, k in ((6, .10), (24, .06))) / 255
+
+
+def typed(light, solid):
+    """The same picture in ASCII characters."""
+    h, w = light.shape
+    size = round(w / SHARP / CW), round(h / SHARP / CH)
+    cells, keep = (np.asarray(Image.fromarray((a * 255).astype(np.uint8)).resize(size, Image.BOX)) / 255 for a in (light, solid))
+    cells = cells * keep                    # none in the open sky
     level = np.clip((cells ** .8 * len(RAMP)).astype(int), 0, len(RAMP) - 1)
     page = Image.new("L", (w, h))
     pen, font = ImageDraw.Draw(page), load_font(round(7.1 * SHARP))
     for r, c in zip(*np.nonzero(level)):
         pen.text((c * CW * SHARP, r * CH * SHARP), RAMP[level[r, c]], font=font, fill=int(70 + 185 * min(1, cells[r, c] * 1.2)))
-    data = io.BytesIO()
-    page.point([min(255, round(v / 34) * 34) for v in range(256)]).convert("RGB").save(data, "WEBP", lossless=True, quality=50, method=4)
-    letters = "data:image/webp;base64," + base64.b64encode(data.getvalue()).decode()
-    return [f'<image width="{W}" height="{H}" href="{href}"/>' for href in (smooth, letters)]
+    return page
 
 
 @cache
@@ -106,18 +125,18 @@ def webp(rgb, quality=60):
     return "data:image/webp;base64," + base64.b64encode(data.getvalue()).decode()
 
 
-def layers(pictures, seconds, name):
+def layers(pictures, seconds, name, start="", end=""):
     """Loop through pictures, fading each into the next.
 
     Each one fades in while the one before it fades out. The two are added together,
     so brightness stays even, and the browser redraws the blend on every refresh
-    instead of jumping from drawing to drawing.
+    instead of jumping from drawing to drawing. start and end can also move each one while it shows.
     """
     n = len(pictures)
     a, b, gap = 100 / n, 200 / n, seconds / n
     css = (f".{name}{{opacity:0;visibility:hidden;mix-blend-mode:plus-lighter;animation:{name} {seconds}s linear infinite}}"
-           f"@keyframes {name}{{0%{{opacity:0;visibility:visible}}{a:.4f}%{{opacity:1;visibility:visible}}"
-           f"{b:.4f}%{{opacity:0;visibility:visible}}{b + .001:.4f}%,100%{{opacity:0;visibility:hidden}}}}"
+           f"@keyframes {name}{{0%{{opacity:0;visibility:visible{start}}}{a:.4f}%{{opacity:1;visibility:visible}}"
+           f"{b:.4f}%{{opacity:0;visibility:visible{end}}}{b + .001:.4f}%,100%{{opacity:0;visibility:hidden}}}}"
            f"@media (prefers-reduced-motion:reduce){{.{name}{{animation:none}}.{name}:first-child{{opacity:1;visibility:visible}}}}")
     return css, "".join(f'<g class="{name}" style="animation-delay:{i * gap - seconds:.4f}s">{p}</g>' for i, p in enumerate(pictures))
 
@@ -135,26 +154,32 @@ def theme(name, prop, tint=lambda c: c):
 def hero():
     with ProcessPoolExecutor(min(12, max(1, (os.cpu_count() or 2) - 4))) as pool:
         smooth, letters = zip(*pool.map(drawing, range(FRAMES), chunksize=4))
-    sea_css, sea = layers(smooth, SECONDS, "d")
+        seas = list(pool.map(sea, range(SEA_FRAMES), chunksize=2))
+    smooth_css, pictures = layers(smooth, SECONDS, "d")
     type_css, type_ = layers(letters, SECONDS, "a")
+    # each drawing of the sea slides back with the water while it shows: the nearer, the faster, which is a slant
+    slant = np.degrees(np.arctan(DRIFT * SEA_LOOP / SEA_FRAMES))
+    sea_css, seas = layers(seas, SEA_LOOP, "s", f";transform:skewX({slant:.3f}deg)", f";transform:skewX({-slant:.3f}deg)")
+    sea_css += f".s{{transform-origin:0 {HORIZON}px}}"
     deck_css, deck = life()
     cloud_css, cloud = clouds()
     wake_css, foam = wake()
-    fleck_css, flecks = surface()
+    # the water goes over everything except the ship, down to its waterline
+    hull = f"M{SHIP[0] - 212} {SHIP[1] + DECK + 4}h425c-15 13 -28 24 -36 45h-370l-7 -22z"
     name = words("arub", 32, 390, 34, 500, 2.5)
-    line = words("I build clean software.", 828, 388, 18, 500, .2, True)
-    svg = f'''<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H + 16}" viewBox="0 0 {W} {H + 16}" role="img" aria-label="An ASCII aircraft carrier on a calm sea at night. Jets take off, land and fly past the moon while the crew walk the deck. arub. I build clean software.">
-<style>{sea_css}{type_css}{deck_css}{cloud_css}{wake_css}{fleck_css}{theme("hue", "fill")}
+    svg = f'''<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H + 16}" viewBox="0 0 {W} {H + 16}" role="img" aria-label="An ASCII aircraft carrier on a calm sea at night. Jets take off, land and fly past the moon while the crew walk the deck. arub.">
+<style>{smooth_css}{type_css}{deck_css}{cloud_css}{wake_css}{sea_css}{theme("hue", "fill")}
 .i{{isolation:isolate}}.add{{mix-blend-mode:screen}}.hue{{mix-blend-mode:color}}
 .br{{animation:br 6s ease-in-out infinite}}@keyframes br{{50%{{opacity:.6}}}}
 @media (prefers-reduced-motion:reduce){{.br,.hue,.mv,.puff,.flick,.la,.lb{{animation:none}}}}</style>
-<defs><clipPath id="card"><rect width="{W}" height="{H}" rx="14"/></clipPath>
+<defs><radialGradient id="under"><stop stop-opacity=".5"/><stop offset=".6" stop-opacity=".3"/><stop offset="1" stop-opacity="0"/></radialGradient><clipPath id="sea"><path clip-rule="evenodd" d="M0 0H{W}V{H}H0z{hull}"/></clipPath><clipPath id="card"><rect width="{W}" height="{H}" rx="14"/></clipPath>
 <filter id="glow" x="-20%" y="-150%" width="140%" height="400%"><feGaussianBlur stdDeviation="7"/></filter><filter id="tight" x="-20%" y="-100%" width="140%" height="300%"><feGaussianBlur stdDeviation="2.2"/></filter></defs>
 <g clip-path="url(#card)"><g class="i"><rect width="{W}" height="{H}" fill="{BACK}"/>
-<g class="i add">{sea}</g><g class="i add" opacity="{LETTERS}">{type_}</g>
-{cloud}{flecks}{foam}{deck}
-<g fill="#9a6bff"><path class="br" filter="url(#glow)" d="{line}{name}"/><path filter="url(#tight)" opacity=".8" d="{line}"/><path filter="url(#tight)" opacity=".45" d="{name}"/></g>
-<path d="{name}" fill="#fff"/><path d="{line}" fill="#e9e0ff"/>
+<g class="i add">{pictures}</g><g class="i add" opacity="{LETTERS}">{type_}</g>
+{cloud}<g class="i" clip-path="url(#sea)">{seas}<ellipse cx="{SHIP[0] - 7}" cy="{SHIP[1] + 5}" rx="205" ry="30" fill="url(#under)"/></g>
+{foam}{deck}
+<g fill="#9a6bff"><path class="br" filter="url(#glow)" d="{name}"/><path filter="url(#tight)" opacity=".45" d="{name}"/></g>
+<path d="{name}" fill="#fff"/>
 <rect class="hue" width="{W}" height="{H}" fill="{COLOURS[-1]}"/></g></g>
 <rect x=".5" y=".5" width="{W - 1}" height="{H - 1}" rx="13.5" fill="none" stroke="#fff" stroke-opacity=".09"/>
 </svg>'''
@@ -346,7 +371,7 @@ def links():
 def readme():
     pills()
     banner = ("An ASCII aircraft carrier on a calm sea at night. Jets take off, land and fly past the moon while the crew walk the deck. "
-              "arub. I build clean software.")
+              "arub.")
     code = [show("night-sea", 730, banner), *intro(),
             *heading("Projects", "Selected work, prototypes, and deployed builds."), *projects(),
             *heading("Certifications", "Professional credentials and learning milestones.", after=True), *certifications(),

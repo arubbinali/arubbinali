@@ -1,4 +1,4 @@
-"""An aircraft carrier on a calm sea at night, drawn flat in simple shapes.
+"""An aircraft carrier at night, drawn flat in simple shapes.
 
 Everything that moves goes through whole cycles, so the loop has no seam.
 """
@@ -9,19 +9,6 @@ W, H = 860, 420
 HORIZON = 262
 MOON = (596, 112, 56)                       # x, y, radius
 SHIP = (285, 293)                           # where the middle of the ship meets the water
-# waves, back to front: height on the page, size, length, speed (whole lengths per loop), brightness
-# they all slide left, faster the nearer they are, because the ship sails to the right
-WAVES = [(268, 1.4, 74, 2, .085), (281, 2.4, 108, 2, .074), (299, 3.8, 150, 4, .064),
-         (323, 5.6, 205, 3, .054), (353, 7.4, 270, 3, .044), (388, 9.0, 340, 3, .034)]
-BEHIND_SHIP = 2                             # how many waves are drawn before the ship
-
-
-def crest(i, x, t):
-    y, size, length, speed, _ = WAVES[i]
-    turn = 2 * np.pi
-    return (y + size * np.sin(turn * (x / length + speed * t) + i * 1.9)
-            + size * .45 * np.sin(turn * (x / (length * .47) + speed * 2 * t) + i * 4.1)
-            + size * .25 * np.sin(turn * (x / (length * 1.9) + round(speed / 1.9) * t) + i))
 
 
 def curve(*p, n=16):
@@ -147,44 +134,20 @@ def sky(w, h, k, t):
     return pic, solid, X, Y
 
 
-def glints(X, Y, t):
-    """Moonlight lying on the water in short broken dashes."""
-    down = np.clip((Y - HORIZON) / (H - HORIZON), 0, 1)
-    row = np.floor(Y / 7)                                    # one dash per line of characters
-    wide = 20 + 74 * down
-    sway = 9 * np.sin(2 * np.pi * (t + row * .137)) * (0.3 + down)
-    x = (X - MOON[0] - sway) / wide
-    broken = np.sin(X / (9 + 15 * down) + row * 2.4 + 2 * np.pi * (t * 3 + row * .31)) + np.sin(X / (5 + 9 * down) - row * 1.7 - 2 * np.pi * t * 2)
-    return np.exp(-x ** 2 * 1.4) * np.clip(broken * .8 + .35, 0, 1) * (1 - .45 * down)
-
-
 def render(k, t):
-    """The picture at k pixels per unit: brightness, and how strongly characters may show (both 0 to 1)."""
+    """The sky and the ship at k pixels per unit: brightness, and how strongly characters may show (both 0 to 1).
+
+    Below the horizon it's plain dark water: sea.py draws the water over it.
+    """
     w, h = int(W * k), int(H * k)
-    full, solid, X, Y = sky(w, h, k, t)
-    start = int((HORIZON - 6) * k)                           # the sea only needs the lower part
-    low = slice(start, None)
-    x, X, Y = X[0], X[low], Y[low]
-    pic = full[low]                                          # a view, so drawing on it draws on the full picture
-    shine = glints(X, Y, t)
-    for i, (y0, size, length, speed, v) in enumerate(WAVES):
-        if i == BEHIND_SHIP:
-            tone, mask, sw, sh, ox, oy = ship(t)
-            tone, mask = (np.asarray(im.resize((int(sw * k), int(sh * k)), Image.BOX)) / 255 for im in (tone, mask))
-            j, i0 = int((SHIP[0] - ox) * k), int((SHIP[1] - oy) * k)
-            r, c = slice(max(i0, 0), min(i0 + tone.shape[0], h)), slice(j, j + tone.shape[1])
-            cut = slice(max(-i0, 0), max(-i0, 0) + r.stop - r.start)
-            tone, mask = tone[cut], mask[cut]
-            edge = np.maximum(mask, 1e-6)
-            full[r, c] = full[r, c] * (1 - mask) + np.clip(tone / edge, 0, 1) * mask
-            solid[r, c] = np.maximum(solid[r, c], mask)
-        top = crest(i, x, t)[None]
-        inside = np.clip((Y - top) * k + .5, 0, 1)
-        depth = np.maximum(Y - top, 0)
-        water = v * (.55 + .45 * np.exp(-depth / 16)) + (.25 - .024 * i) * np.exp(-(depth / (1.5 + .35 * i)) ** 2)
-        near = np.exp(-((X - SHIP[0]) / 190) ** 4) * np.exp(-np.maximum(Y - SHIP[1] - 8, 0) / 34)
-        water += .06 * near * np.clip(np.sin(X / 9 + np.floor(Y / 7) * 2 + 2 * np.pi * t * 8), 0, 1)   # light from the ship
-        water += .72 * shine * np.exp(-((depth - 5) / 26) ** 2)
-        pic[:] = pic * (1 - inside) + water * inside
-        solid[low] = np.maximum(solid[low], inside)
+    full, solid, _, Y = sky(w, h, k, t)
+    full[Y > HORIZON + 3] = .10
+    tone, mask, sw, sh, ox, oy = ship(t)
+    tone, mask = (np.asarray(im.resize((int(sw * k), int(sh * k)), Image.BOX)) / 255 for im in (tone, mask))
+    j, i0 = int((SHIP[0] - ox) * k), int((SHIP[1] - oy) * k)
+    r, c = slice(max(i0, 0), min(i0 + tone.shape[0], h)), slice(j, j + tone.shape[1])
+    cut = slice(max(-i0, 0), max(-i0, 0) + r.stop - r.start)
+    tone, mask = tone[cut], mask[cut]
+    full[r, c] = full[r, c] * (1 - mask) + np.clip(tone / np.maximum(mask, 1e-6), 0, 1) * mask
+    solid[r, c] = np.maximum(solid[r, c], mask)
     return np.clip(full, 0, 1), solid
