@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="730" height="58" viewBox="0 0 730 58" role="img" aria-label="mathlab-gui: solves quartics, also has a notepad">
+<style>text{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;font-size:18px}.o{animation:o 6s linear infinite;animation-delay:-2.6s;transform-origin:34px 29px}@keyframes o{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.o{animation:none}}</style>
+<rect x=".5" y=".5" width="729" height="57" rx="10" fill="#050409" stroke="#241e38"/>
+<circle cx="34" cy="29" r="11" fill="none" stroke="#54447f"/><circle cx="34" cy="29" r="4.5" fill="#000" stroke="#8a74bd"/><circle class="o" cx="45" cy="29" r="2.6" fill="#fff"/>
+<text x="62" y="35" fill="#fff">mathlab-gui</text><text x="708" y="35" fill="#8a74bd" text-anchor="end" style="font-size:16px">solves quartics, also has a notepad</text></svg>
