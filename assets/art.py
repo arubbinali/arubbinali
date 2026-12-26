@@ -12,6 +12,7 @@ README can only have one link. Only the buttons are links. This also writes READ
 size of every piece has to match.
 """
 import base64
+import html
 import io
 import os
 import re
@@ -38,9 +39,10 @@ RAMP = " .,:;-=+*#%@"
 LETTERS = .75                               # how strongly the characters show over the smooth picture
 W, H = 860, 420                             # banner size
 BACK = "#050409"
-BAR, GAP = 50, 14                           # bottom buttons: height, and space between panels
-ROW, CAP, PILL = 50, 14, 26                 # lists: height of a row (any less and phones show gaps), rounded top and bottom, height of a button
+BAR, GAP = 44, 14                           # bottom buttons: height, and space between panels
+ROW, CAP = 56, 14                           # lists: height of a row (any less and small phones show gaps), rounded top and bottom
 PANEL = "#0b0b0d"
+INK, PAPER = ("#f4f5f8", "#050607"), ("#000", "#ecebea")       # a button and its letters, on dark and on light, as on the website
 COLOURS = ["#b8b8bb", "#ff4d1a", "#10b981"]  # gray, red, green
 STAY, FADE = 5, 1.6                         # seconds each colour takes, and how much of that is fading in
 LOOP = STAY * len(COLOURS)
@@ -188,12 +190,12 @@ def hero():
 
 
 SITE, CREDLY = "https://doaor.com/works/", "https://www.credly.com/badges/"
-PROJECTS = [                                # name, its section on the website, its docs there, or a repo if it isn't on the website
-    ("Query Visualizer", "mysql", "mysql-docs", None),
-    ("Islamic Inheritance Calculator", "inheritance", "inheritance-docs", None),
-    ("MathLab GUI", "mathlab", "gui-docs", None),
-    ("Enhanced School Website", "school", "school-docs", None),
-    ("Dank Memer Simulators", None, None, "https://github.com/arubbinali/dank-memer-simulators"),
+PROJECTS = [                                # name, its section on the website, its docs there. The website has the same ones, in the same order
+    ("Query Visualizer", "mysql", "mysql-docs"),
+    ("Islamic Inheritance Calculator", "inheritance", "inheritance-docs"),
+    ("MathLab GUI", "mathlab", "gui-docs"),
+    ("Enhanced School Website", "school", "school-docs"),
+    ("Discord bot scripts & simulators", "discord", "discord-docs"),
 ]
 CERTIFICATIONS = [                          # name, who gave it and when, its docs on the website, the certificate
     ("IBM AI Developer Professional", "IBM and Coursera, February 2026", None, "https://www.coursera.org/account/accomplishments/specialization/certificate/KZ08H9YHRFNF"),
@@ -209,8 +211,11 @@ THEMES = [("", "#b9b9c2", "#fff"), ("-light", "#59636e", "#1f2328")]      # text
 
 
 def save(name, w, h, body, label="", x=0, y=0):
-    """An image that shows x to x + w and y to y + h of whatever body draws."""
-    (OUT / f"{name}.svg").write_text(f'''<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="{x} {y} {w} {h}" role="img" aria-label="{label}">
+    """An image that shows x to x + w and y to y + h of whatever body draws.
+
+    Browsers round its box to whole pixels. It has to fill that box, or thin lines show between the pieces.
+    """
+    (OUT / f"{name}.svg").write_text(f'''<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="{x} {y} {w} {h}" preserveAspectRatio="none" role="img" aria-label="{html.escape(label, quote=False)}">
 {body}</svg>''', encoding="utf-8")
 
 
@@ -221,7 +226,7 @@ def show(file, w, label="", link=None, themed=False):
     ones that aren't links go. It also pads align="left" and "right", so pieces only use "top".
     """
     size = "100" if w == 730 else f"{int(w / 730 * 1e6) / 10000:g}"
-    code = f'<img src="./assets/{file}.svg" alt="{label}" width="{size}%" align="top" />'
+    code = f'<img src="./assets/{file}.svg" alt="{html.escape(label, quote=False)}" width="{size}%" align="top" />'
     if themed:
         code = f'<source media="(prefers-color-scheme: light)" srcset="./assets/{file}-light.svg" />{code}'
     if themed or not link:
@@ -231,10 +236,27 @@ def show(file, w, label="", link=None, themed=False):
 
 PILLS = {"view-project": "View project", "view-docs": "View docs", "view-credential": "View credential", "view-on-github": "View on GitHub"}
 SIDE, MARGIN = 4, 16                        # space on both sides of a button, and right of the last one
+LETTERING = 12.4                            # size of a button's letters: the website's, once GitHub has made the README 846 pixels wide
+
+
+def button(text, size=LETTERING, icon=0):
+    """How wide a button is that looks like the website's (.pill in its page.css). icon: the room for a picture before the text."""
+    return width(text, size, 600, -.01 * size) + size * (2 * 1.39 + .65 + 1.08) + (icon + .65 * size if icon else 0)
+
+
+def draw(text, x, mid, colours, size=LETTERING, icon=0, picture=""):
+    """That button, from x on, around the height mid."""
+    (fill, ink), w, h, at = colours, button(text, size, icon), 3.06 * size, x + 1.39 * size
+    if icon:
+        picture = f'<g transform="translate({at + icon / 2:.2f} {mid})">{picture}</g>'
+        at += icon + .65 * size
+    arrow = 1.08 * size / 24                # Feather's arrow, which has 24 units
+    return (f'<rect x="{x:g}" y="{mid - h / 2:.2f}" width="{w:.2f}" height="{h:.2f}" rx="{h / 2:.2f}" fill="{fill}"/>{picture}<path d="{words(text, at, mid + .358 * size, size, 600, -.01 * size)}" fill="{ink}"/>'
+            f'<path transform="translate({x + w - (1.39 + 1.08) * size:.2f} {mid - .54 * size:.2f}) scale({arrow:.4f})" d="M7 17L17 7M7 7h10v10" fill="none" stroke="{ink}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>')
 
 
 def long(pill):
-    return round(width(PILLS[pill], 11.5, 600)) + 36 + 2 * SIDE
+    return round(button(PILLS[pill])) + 2 * SIDE
 
 
 def panel(y, h):
@@ -247,11 +269,9 @@ INSIDE = panel(-50, ROW + 100)              # a row's background, with the round
 
 
 def pills():
-    top, mid = (ROW - PILL) / 2, ROW / 2
     for name, text in PILLS.items():
         w = long(name)
-        save(name, w, ROW, f'''<rect width="{w}" height="{ROW}" fill="{PANEL}"/><rect x="{SIDE + .5}" y="{top + .5}" width="{w - 2 * SIDE - 1}" height="{PILL - 1}" rx="{PILL / 2 - .5}" fill="#1a1a1e" stroke="#fff" stroke-opacity=".16"/>
-<path d="{words(text, SIDE + 12, mid + 4.1, 11.5, 600)}" fill="#ececf1"/><path transform="translate({w - SIDE - 18.5} {mid + 3.1}) scale(.68)" d="M0 0l9-9m-7.5 0h7.5v7.5" fill="none" stroke="#ececf1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>''', text)
+        save(name, w, ROW, f'<rect width="{w}" height="{ROW}" fill="{PANEL}"/>\n{draw(text, (w - button(text)) / 2, ROW / 2, INK)}', text)
     save("row-end", MARGIN, ROW, INSIDE, x=730 - MARGIN)
 
 
@@ -273,8 +293,8 @@ def projects():
 <path d="{words(row[0], 55, mid + 5, 14.5, 600)}" fill="#fff"/>''' + "<style>.o{animation:o 6s linear infinite}@keyframes o{to{transform:rotate(360deg)}}@media (prefers-reduced-motion:reduce){.o{animation:none}}</style>"
 
     def buttons(row):
-        _, section, docs, repo = row
-        return [("view-on-github", repo)] if repo else [("view-project", f"{SITE}projects.html#{section}"), ("view-docs", f"{SITE}docs.html#{docs}")]
+        _, section, docs = row
+        return [("view-project", f"{SITE}projects.html#{section}"), ("view-docs", f"{SITE}docs.html#{docs}")]
     return listing(PROJECTS, icon, buttons)
 
 
@@ -349,23 +369,30 @@ DISCORD = (                                 # icon from simpleicons.org
 )
 
 
+LINK = (                                    # GitHub's own link icon (Octicons)
+    "m7.775 3.275 1.25-1.25a3.5 3.5 0 1 1 4.95 4.95l-2.5 2.5a3.5 3.5 0 0 1-4.95 0 .751.751 0 0 1 .018-1.042.751.751 0"
+    " 0 1 1.042-.018 1.998 1.998 0 0 0 2.83 0l2.5-2.5a2.002 2.002 0 0 0-2.83-2.83l-1.25 1.25a.751.751 0 0 1-1.042-.01"
+    "8.751.751 0 0 1-.018-1.042Zm-4.69 9.64a1.998 1.998 0 0 0 2.83 0l1.25-1.25a.751.751 0 0 1 1.042.018.751.751 0 0 1"
+    " .018 1.042l-1.25 1.25a3.5 3.5 0 1 1-4.95-4.95l2.5-2.5a3.5 3.5 0 0 1 4.95 0 .751.751 0 0 1-.018 1.042.751.751 0 0 1-1.042.018 1.998 1.998 0 0 0-2.83 0l-2.5 2.5a1.998 1.998 0 0 0 0 2.83Z"
+)
+
+
 def links():
-    """Three buttons that share the last row."""
-    w, mid = (730 - 2 * GAP) / 3, BAR / 2
-    chain = ('<path transform="scale(1.35) translate(-8 -8)" fill="#fff" d="m7.775 3.275 1.25-1.25a3.5 3.5 0 1 1 4.95 4.95l-2.5 2.5a3.5 3.5 0 0 1-4.95 0 .751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018 1.998 1.998 0 0 0 2.83 0l2.5-2.5a2.002 2.002 0 0 0-2.83-2.83l-1.25 1.25a.751.751 0 0 1-1.042-.018.751.751 0 0 1-.018-1.042Zm-4.69 9.64a1.998 1.998 0 0 0 2.83 0l1.25-1.25a.7'
-             '51.751 0 0 1 1.042.018.751.751 0 0 1 .018 1.042l-1.25 1.25a3.5 3.5 0 1 1-4.95-4.95l2.5-2.5a3.5 3.5 0 0 1 4.95 0 .751.751 0 0 1-.018 1.042.751.751 0 0 1-1.042.018 1.998 1.998 0 0 0-2.83 0l-2.5 2.5a1.998 1.998 0 0 0 0 2.83Z"/>')     # GitHub's own link icon (Octicons)
-    badge = f'<rect x="-10.5" y="-10.5" width="21" height="21" rx="5" fill="#fff"/><path d="{words("in", -6.6, 5.2, 14.5, 700)}" fill="#14141c"/>'
-    discord = f'<path transform="translate(-12 -12)" d="{DISCORD}" fill="#fff"/>'
+    """Three buttons in the middle of the last row."""
+    size, icon = 14, 17.5
+    where = [("website", "doaor.com", "doaor.com", "https://doaor.com/", lambda fill, ink: f'<path transform="scale({icon / 16:.4f}) translate(-8 -8)" d="{LINK}" fill="{ink}"/>'),
+             ("linkedin", "LinkedIn", "LinkedIn", "https://www.linkedin.com/in/arubbinali/", lambda fill, ink: f'<rect x="{-icon / 2}" y="{-icon / 2}" width="{icon}" height="{icon}" rx="4" fill="{ink}"/><path d="{words("in", -5.6, 4.4, 12.2, 700)}" fill="{fill}"/>'),
+             ("discord", "doaor", "Discord: doaor", "https://discord.com/invite/MhAPygZpQQ", lambda fill, ink: f'<path transform="scale({icon / 22:.4f}) translate(-12 -12)" d="{DISCORD}" fill="{ink}"/>')]
+    wide = [round(button(text, size, icon), 2) for _, text, *_ in where]
+    side = round((730 - sum(wide) - 2 * GAP) / 2, 2)
+    save("links-start", side, BAR, "")
+    save("space-between", GAP, BAR, "")
     code = []
-    for name, text, icon, link in (("website", "doaor.com", chain, "https://doaor.com/"),
-                                   ("linkedin", "LinkedIn", badge, "https://www.linkedin.com/in/arubbinali/"),
-                                   ("discord", "doaor", discord, "https://discord.com/invite/MhAPygZpQQ")):
-        save(name, w, BAR, f'''<rect width="{w}" height="{BAR}" rx="14" fill="{PANEL}"/><rect x=".5" y=".5" width="{w - 1}" height="{BAR - 1}" rx="13.5" fill="none" stroke="#fff" stroke-opacity=".09"/>
-<g transform="translate(27 {mid}) scale(.82)">{icon}</g><path d="{words(text, 46, mid + 5, 14, 600)}" fill="#fff"/>
-<path transform="translate({w - 28} {mid + 3.8}) scale(.85)" d="M0 0l9-9m-7.5 0h7.5v7.5" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>''', text)
-        code.append(show(name, w, "Discord: doaor" if name == "discord" else text, link))
-    save("space-between", GAP - .02, BAR, "")
-    return [show("space-between", GAP - .02).join(code)]
+    for (name, text, label, link, picture), w in zip(where, wide):
+        for ending, colours in (("", INK), ("-light", PAPER)):
+            save(name + ending, w, BAR, draw(text, 0, BAR / 2, colours, size, icon, picture(*colours)), label)
+        code.append(show(name, w, label, link, themed=True))
+    return [show("links-start", side) + show("space-between", GAP).join(code)]
 
 
 def readme():
